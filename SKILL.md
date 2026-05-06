@@ -14,93 +14,83 @@ dependencies:
 
 # Stock Lookup
 
-查询全球股票实时行情和指数。
+查询全球股票实时行情和指数，使用新浪财经免费 API。
 
-## API
-
-使用新浪财经免费 API（无需 API Key），返回 GBK 编码：
+## 调用命令
 
 ```bash
-curl -s "http://hq.sinajs.cn/list=<LIST>" | iconv -f gbk -t utf-8
+curl -s -H "Referer: https://finance.sina.com.cn" "http://hq.sinajs.cn/list=CODE1,CODE2" | iconv -f gbk -t utf-8
 ```
 
-`<LIST>` 用逗号分隔多个代码。
+## 股票代码
 
-## 代码格式
-
-| 市场 | 格式 | 示例 |
-|------|------|------|
-| 上证 | shXXXXXX | sh600519 (茅台) |
-| 深证 | szXXXXXX | sz000858 (五粮液) |
-| 科创/创业 | sh688XXX / sz300XXX | sh688256 (寒武纪) |
-| B股 | sh900XXX / sz200XXX | |
-| 上证指数 | s_sh000001 | |
-| 深证成指 | s_sz399001 | |
+| 名称 | 代码 | 常用名 |
+|------|------|--------|
+| 上证指数 | s_sh000001 | 大盘、上证 |
+| 深证成指 | s_sz399001 | 深证 |
 | 沪深300 | s_sh000300 | |
-| 恒生指数 | r_hkHSI | |
-| 美股 | gb_XXXX | gb_aapl (Apple) |
+| 贵州茅台 | sh600519 | 茅台 |
+| 寒武纪 | sh688256 | |
+| 比亚迪 | sz002594 | |
+| 宁德时代 | sz300750 | |
+| 中芯国际 | sh688981 | |
+| 腾讯 | hk00700 | |
+| 阿里巴巴 | hk09988 | |
+| Apple | gb_aapl | |
+| Tesla | gb_tsla | |
+| NVIDIA | gb_nvda | |
 
-## 常见股票代码速查
+格式：`sh`=上证, `sz`=深证, `s_sh`=上证指数, `s_sz`=深证指数, `hk`=港股, `gb_`=美股
 
-| 名称 | 代码 |
-|------|------|
-| 茅台 | sh600519 |
-| 寒武纪 | sh688256 |
-| 比亚迪 | sz002594 |
-| 宁德时代 | sz300750 |
-| 中芯国际 | sh688981 |
-| 腾讯 | r_hk00700 |
-| 阿里巴巴 | r_hk09988 |
-| Apple | gb_aapl |
-| Tesla | gb_tsla |
+## 解析脚本
 
-## 输出解析
-
-返回格式：`var hq_str_<CODE>="名称,今开,昨收,现价,最高,最低,买一,卖一,成交量(手),成交额(万),买1量,...,日期,时间,...";`
-
-字段含义（逗号分隔）：
-- [0] 名称, [1] 今开, [2] 昨收, [3] 现价, [4] 最高, [5] 最低
-- [8] 成交量(手), [9] 成交额(万)
-- 涨跌幅需自行计算: (现价-昨收)/昨收 × 100
-
-## Python 解析脚本
+保存为 `stock.py`，执行 `python3 stock.py CODE1 CODE2 ...`
 
 ```python
 import subprocess, sys
 
-code = sys.argv[1] if len(sys.argv) > 1 else "s_sh000001"
+codes = sys.argv[1:] if len(sys.argv) > 1 else ["s_sh000001"]
+url = "http://hq.sinajs.cn/list=" + ",".join(codes)
+
 result = subprocess.run(
-    ["curl", "-s", f"http://hq.sinajs.cn/list={code}"],
-    capture_output=True, text=True
+    ["curl", "-s", "-H", "Referer: https://finance.sina.com.cn", url],
+    capture_output=True
 )
-line = result.stdout.strip()
-if not line:
-    print("Error: no data returned")
-    sys.exit(1)
+r = subprocess.run(["iconv", "-f", "gbk", "-t", "utf-8"],
+    input=result.stdout, capture_output=True)
 
-# Extract values between quotes
-start = line.index('"') + 1
-end = line.index('";')
-vals = line[start:end].split(",")
+for line in r.stdout.decode("utf-8").strip().split("\n"):
+    if not line.startswith("var hq_str_"):
+        continue
+    code = line.split("=")[0].replace("var hq_str_", "")
+    vals = line.split('"')[1].split(",")
+    name = vals[0]
 
-name = vals[0]
-price = float(vals[3])
-prev_close = float(vals[2])
-change = price - prev_close
-change_pct = (change / prev_close) * 100 if prev_close != 0 else 0
-
-print(f"{name}: ¥{price:.2f}  {change:+.2f} ({change_pct:+.2f}%)")
-print(f"Open: ¥{vals[1]}  High: ¥{vals[4]}  Low: ¥{vals[5]}")
-if price > prev_close:
-    print("📈")
-elif price < prev_close:
-    print("📉")
-else:
-    print("📊")
+    if code.startswith("s_"):
+        # 指数格式: 名称,现价,涨跌额,涨跌幅%,成交量(手),成交额(万)
+        price = float(vals[1])
+        change = float(vals[2])
+        pct = float(vals[3])
+        vol = vals[4]
+        amt = vals[5]
+        print(f"{name}: {price:.2f}  {change:+.2f} ({pct:+.2f}%)  成{vol}手 额{amt}万")
+    else:
+        # 股票格式: 名称,今开,昨收,现价,最高,最低,买一,卖一,成交量,成交额,...
+        open_p = float(vals[1]) if vals[1] else 0
+        prev = float(vals[2]) if vals[2] else 0
+        price = float(vals[3]) if vals[3] else 0
+        high = float(vals[4]) if vals[4] else 0
+        low = float(vals[5]) if vals[5] else 0
+        volume = int(vals[8]) if vals[8] else 0
+        amount = float(vals[9]) if vals[9] else 0
+        change = price - prev
+        pct = (change / prev * 100) if prev else 0
+        print(f"{name}: ¥{price:.2f}  {change:+.2f} ({pct:+.2f}%)")
+        print(f"  今开:{open_p:.2f}  最高:{high:.2f}  最低:{low:.2f}  量:{volume//100}手")
 ```
 
 ## 交互规则
 
-1. 用户说名称时，从速查表匹配代码；找不到则用名称拼音或英文在搜索引擎搜一下 ticker
-2. 用户说"大盘""上证"查 s_sh000001，"深证"查 s_sz399001
-3. 将结果自然地转述给用户
+1. 从速查表匹配代码；找不到则尝试用搜索引擎搜 `股票代码 XXXX`
+2. 问"大盘""上证"用 `s_sh000001`，"深证"用 `s_sz399001`
+3. 将脚本保存为临时文件执行，解析输出后用自然语言转述给用户
