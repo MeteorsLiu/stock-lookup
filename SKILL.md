@@ -1,7 +1,7 @@
 ---
 id: github.com/MeteorsLiu/stock-lookup
 name: Stock Lookup
-description: stock price, stock quote, market data: lookup real-time stock prices and market data using free Yahoo Finance API
+description: "stock quote, market data, share price — lookup real-time stock prices using free Yahoo Finance API"
 tags:
   - finance
   - stock
